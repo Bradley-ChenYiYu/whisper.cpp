@@ -50,3 +50,26 @@ brew install sdl2
 cmake -B build -DWHISPER_SDL2=ON
 cmake --build build --config Release
 ```
+
+## Docker  
+
+### Build Image  
+
+```bash
+docker build -f .devops/main-cuda.Dockerfile -t whisper-cpp-cuda .
+```
+
+### Run  
+
+```bash
+docker run --rm -it \
+  --gpus all \
+  --device /dev/snd \
+  -e PULSE_SERVER=unix:${XDG_RUNTIME_DIR}/pulse/native \
+  -v ${XDG_RUNTIME_DIR}/pulse/native:${XDG_RUNTIME_DIR}/pulse/native \
+  -v ~/.config/pulse/cookie:/root/.config/pulse/cookie \
+  --group-add $(getent group audio | cut -d: -f3) \
+  --name whisper \
+  whisper-cpp-cuda bash
+```
+
