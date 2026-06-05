@@ -25,7 +25,7 @@ ENV LD_LIBRARY_PATH=/usr/local/cuda-${CUDA_MAIN_VERSION}/compat:${LD_LIBRARY_PAT
 
 COPY .. .
 # Enable cuBLAS
-RUN make -j$(nproc) base.en CMAKE_ARGS="-DGGML_CUDA=1 -DCMAKE_CUDA_ARCHITECTURES='75;80;86;90' -DWHISPER_SDL2=ON"
+RUN make -j$(nproc) base.en CMAKE_ARGS="-DGGML_CUDA=1 -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCKER_ARCH} -DWHISPER_SDL2=ON"
 
 RUN find /app/build -name "*.o" -delete && \
     find /app/build -name "*.a" -delete && \

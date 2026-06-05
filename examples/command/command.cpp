@@ -333,6 +333,7 @@ static int process_command_list(struct whisper_context * ctx, audio_async &audio
     fprintf(stderr, "\n");
     fprintf(stderr, "%s: listening for a command ...\n", __func__);
     fprintf(stderr, "\n");
+    fflush(stdout);
 
     bool is_running  = true;
 
@@ -497,6 +498,7 @@ static int always_prompt_transcription(struct whisper_context * ctx, audio_async
             fprintf(stdout, "\n");
             fprintf(stdout, "%s: The prompt is: '%s%s%s'\n", __func__, "\033[1m", k_prompt.c_str(), "\033[0m");
             fprintf(stdout, "\n");
+            fflush(stdout);
 
             ask_prompt = false;
         }
@@ -588,6 +590,7 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
             fprintf(stdout, "\n");
             fprintf(stdout, "%s: Say the following phrase: '%s%s%s'\n", __func__, "\033[1m", k_prompt.c_str(), "\033[0m");
             fprintf(stdout, "\n");
+            fflush(stdout);
 
             ask_prompt = false;
         }
@@ -620,6 +623,7 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
                         fprintf(stdout, "%s: The prompt has been recognized!\n", __func__);
                         fprintf(stdout, "%s: Waiting for voice commands ...\n", __func__);
                         fprintf(stdout, "\n");
+                        fflush(stdout);
 
                         // save the audio for the prompt
                         pcmf32_prompt = pcmf32_cur;
