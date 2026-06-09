@@ -4,6 +4,23 @@ find_package(Threads REQUIRED)
 
 # third-party
 
+# websocketpp (header-only library for WebSocket support)
+include(FetchContent)
+FetchContent_Declare(
+    websocketpp
+    GIT_REPOSITORY https://github.com/zaphoyd/websocketpp.git
+    GIT_TAG 0.8.2
+)
+FetchContent_MakeAvailable(websocketpp)
+
+# asio (dependency of websocketpp) - use compatible version
+FetchContent_Declare(
+    asio
+    GIT_REPOSITORY https://github.com/chriskohlhoff/asio.git
+    GIT_TAG asio-1-30-0
+)
+FetchContent_MakeAvailable(asio)
+
 if (WHISPER_SDL2)
     # SDL2
     find_package(SDL2 REQUIRED)

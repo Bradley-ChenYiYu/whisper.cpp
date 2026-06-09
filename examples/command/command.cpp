@@ -20,6 +20,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <cstdlib>
+#include <cstring>
 
 // command-line parameters
 struct whisper_params {
@@ -43,6 +45,9 @@ struct whisper_params {
     bool no_timestamps = true;
     bool use_gpu       = true;
     bool flash_attn    = true;
+
+    // WebSocket publishing
+    bool enable_websocket = false;
 
     std::string language  = "en";
     std::string model     = "models/ggml-base.en.bin";
@@ -89,6 +94,7 @@ static bool whisper_params_parse(int argc, char ** argv, whisper_params & params
         else if (                   arg == "--grammar")       { params.grammar       = argv[++i]; }
         else if (                   arg == "--grammar-penalty") { params.grammar_penalty = std::stof(argv[++i]); }
         else if (                   arg == "--suppress-regex") { params.suppress_regex = argv[++i]; }
+        else if (                   arg == "--ws-enable")     { params.enable_websocket = true; }
         else {
             fprintf(stderr, "error: unknown argument: %s\n", arg.c_str());
             whisper_print_usage(argc, argv, params);
@@ -128,6 +134,10 @@ void whisper_print_usage(int /*argc*/, char ** argv, const whisper_params & para
     fprintf(stderr, "  --grammar GRAMMAR            [%-7s] GBNF grammar to guide decoding\n",              params.grammar.c_str());
     fprintf(stderr, "  --grammar-penalty N          [%-7.1f] scales down logits of nongrammar tokens\n",   params.grammar_penalty);
     fprintf(stderr, "  --suppress-regex REGEX       [%-7s] regular expression matching tokens to suppress\n", params.suppress_regex.c_str());
+    fprintf(stderr, "  --ws-enable                  [%-7s] enable WebSocket publishing via stdout\n",                 params.enable_websocket ? "true" : "false");
+    fprintf(stderr, "\n");
+    fprintf(stderr, "WebSocket usage:\n");
+    fprintf(stderr, "  ./build/bin/whisper-command --ws-enable | ./build/bin/command-ws-server --ws-port 9001\n");
     fprintf(stderr, "\n");
 }
 
@@ -251,6 +261,37 @@ static std::vector<std::string> get_words(const std::string &txt) {
     return words;
 }
 
+// WebSocket publishing helper
+static void publish_command(const std::string &mode, const std::string &command, float probability, int64_t duration_ms, const whisper_params &params) {
+    if (!params.enable_websocket) {
+        return;
+    }
+
+    // Create JSON message
+    std::stringstream json;
+    json << "{\"type\":\"command\",";
+    json << "\"mode\":\"" << mode << "\",";
+    json << "\"command\":\"" << command << "\",";
+    json << "\"probability\":" << probability << ",";
+    
+    // Get current timestamp
+    auto now = std::chrono::system_clock::now();
+    auto timestamp = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count();
+    
+    json << "\"timestamp\":" << timestamp << ",";
+    json << "\"duration_ms\":" << duration_ms << "}";
+
+    std::string message = json.str();
+
+    // Write to stdout for IPC with command-ws-server
+    // The server reads from stdin and broadcasts to WebSocket clients
+    fprintf(stdout, "%s\n", message.c_str());
+    fflush(stdout);  // Critical: ensure immediate delivery for real-time updates
+    
+    // Also log to stderr for debugging (optional, can be removed in production)
+    fprintf(stderr, "%s: [WebSocket] Published: %s\n", __func__, message.c_str());
+}
+
 // command-list mode
 // guide the transcription to match the most likely command from a provided list
 static int process_command_list(struct whisper_context * ctx, audio_async &audio, const whisper_params &params, std::ofstream &fout) {
@@ -351,7 +392,7 @@ static int process_command_list(struct whisper_context * ctx, audio_async &audio
         audio.get(2000, pcmf32_cur);
 
         if (::vad_simple(pcmf32_cur, WHISPER_SAMPLE_RATE, 1000, params.vad_thold, params.freq_thold, params.print_energy)) {
-            fprintf(stdout, "%s: Speech detected! Processing ...\n", __func__);
+            fprintf(stderr, "%s: Speech detected! Processing ...\n", __func__);
 
             const auto t_start = std::chrono::high_resolution_clock::now();
 
@@ -431,13 +472,13 @@ static int process_command_list(struct whisper_context * ctx, audio_async &audio
 
                 // print the commands and the respective probabilities
                 {
-                    fprintf(stdout, "\n");
+                    fprintf(stderr, "\n");
                     for (const auto & cmd : probs_id) {
-                        fprintf(stdout, "%s: %s%-*s%s = %f | ", __func__, "\033[1m", max_len, allowed_commands[cmd.second].c_str(), "\033[0m", cmd.first);
+                        fprintf(stderr, "%s: %s%-*s%s = %f | ", __func__, "\033[1m", max_len, allowed_commands[cmd.second].c_str(), "\033[0m", cmd.first);
                         for (int token : allowed_tokens[cmd.second]) {
-                            fprintf(stdout, "'%4s' %f ", whisper_token_to_str(ctx, token), probs[token]);
+                            fprintf(stderr, "'%4s' %f ", whisper_token_to_str(ctx, token), probs[token]);
                         }
-                        fprintf(stdout, "\n");
+                        fprintf(stderr, "\n");
                     }
                 }
 
@@ -448,15 +489,18 @@ static int process_command_list(struct whisper_context * ctx, audio_async &audio
                     const float prob = probs_id[0].first;
                     const int index = probs_id[0].second;
                     const char * best_command = allowed_commands[index].c_str();
+                    const int64_t t_ms = std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_start).count();
 
-                    fprintf(stdout, "\n");
-                    fprintf(stdout, "%s: detected command: %s%s%s | p = %f | t = %d ms\n", __func__,
-                            "\033[1m", best_command, "\033[0m", prob,
-                            (int) std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_start).count());
-                    fprintf(stdout, "\n");
+                    fprintf(stderr, "\n");
+                    fprintf(stderr, "%s: detected command: %s%s%s | p = %f | t = %d ms\n", __func__,
+                            "\033[1m", best_command, "\033[0m", prob, (int) t_ms);
+                    fprintf(stderr, "\n");
                     if (fout.is_open()) {
                         fout << best_command << std::endl;
                     }
+
+                    // Publish to WebSocket
+                    ::publish_command("command-list", best_command, prob, t_ms, params);
                 }
             }
 
@@ -495,10 +539,10 @@ static int always_prompt_transcription(struct whisper_context * ctx, audio_async
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
         if (ask_prompt) {
-            fprintf(stdout, "\n");
-            fprintf(stdout, "%s: The prompt is: '%s%s%s'\n", __func__, "\033[1m", k_prompt.c_str(), "\033[0m");
-            fprintf(stdout, "\n");
-            fflush(stdout);
+            fprintf(stderr, "\n");
+            fprintf(stderr, "%s: The prompt is: '%s%s%s'\n", __func__, "\033[1m", k_prompt.c_str(), "\033[0m");
+            fprintf(stderr, "\n");
+            fflush(stderr);
 
             ask_prompt = false;
         }
@@ -507,7 +551,7 @@ static int always_prompt_transcription(struct whisper_context * ctx, audio_async
             audio.get(2000, pcmf32_cur);
 
             if (::vad_simple(pcmf32_cur, WHISPER_SAMPLE_RATE, 1000, params.vad_thold, params.freq_thold, params.print_energy)) {
-                fprintf(stdout, "%s: Speech detected! Processing ...\n", __func__);
+                fprintf(stderr, "%s: Speech detected! Processing ...\n", __func__);
 
                 int64_t t_ms = 0;
 
@@ -535,13 +579,16 @@ static int always_prompt_transcription(struct whisper_context * ctx, audio_async
                 //fprintf(stdout, "command size: %i\n", command_length);
 
                 if ((sim > 0.7f) && (command.size() > 0)) {
-                    fprintf(stdout, "%s: Command '%s%s%s', (t = %d ms)\n", __func__, "\033[1m", command.c_str(), "\033[0m", (int) t_ms);
+                    fprintf(stderr, "%s: Command '%s%s%s', (t = %d ms)\n", __func__, "\033[1m", command.c_str(), "\033[0m", (int) t_ms);
                     if (fout.is_open()) {
                         fout << command << std::endl;
                     }
+
+                    // Publish to WebSocket
+                    ::publish_command("always-prompt", command, 0.0f, t_ms, params);
                 }
 
-                fprintf(stdout, "\n");
+                fprintf(stderr, "\n");
 
                 audio.clear();
             }
@@ -587,10 +634,10 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
         if (ask_prompt) {
-            fprintf(stdout, "\n");
-            fprintf(stdout, "%s: Say the following phrase: '%s%s%s'\n", __func__, "\033[1m", k_prompt.c_str(), "\033[0m");
-            fprintf(stdout, "\n");
-            fflush(stdout);
+            fprintf(stderr, "\n");
+            fprintf(stderr, "%s: Say the following phrase: '%s%s%s'\n", __func__, "\033[1m", k_prompt.c_str(), "\033[0m");
+            fprintf(stderr, "\n");
+            fflush(stderr);
 
             ask_prompt = false;
         }
@@ -599,7 +646,7 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
             audio.get(2000, pcmf32_cur);
 
             if (::vad_simple(pcmf32_cur, WHISPER_SAMPLE_RATE, 1000, params.vad_thold, params.freq_thold, params.print_energy)) {
-                fprintf(stdout, "%s: Speech detected! Processing ...\n", __func__);
+                fprintf(stderr, "%s: Speech detected! Processing ...\n", __func__);
 
                 int64_t t_ms = 0;
 
@@ -611,19 +658,19 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
 
                     const float p = 100.0f * std::exp(logprob_min0);
 
-                    fprintf(stdout, "%s: Heard '%s%s%s', (t = %d ms, p = %.2f%%)\n", __func__, "\033[1m", txt.c_str(), "\033[0m", (int) t_ms, p);
+                    fprintf(stderr, "%s: Heard '%s%s%s', (t = %d ms, p = %.2f%%)\n", __func__, "\033[1m", txt.c_str(), "\033[0m", (int) t_ms, p);
 
                     const float sim = similarity(txt, k_prompt);
 
                     if (txt.length() < 0.8*k_prompt.length() || txt.length() > 1.2*k_prompt.length() || sim < 0.8f) {
-                        fprintf(stdout, "%s: WARNING: prompt not recognized, try again\n", __func__);
+                        fprintf(stderr, "%s: WARNING: prompt not recognized, try again\n", __func__);
                         ask_prompt = true;
                     } else {
-                        fprintf(stdout, "\n");
-                        fprintf(stdout, "%s: The prompt has been recognized!\n", __func__);
-                        fprintf(stdout, "%s: Waiting for voice commands ...\n", __func__);
-                        fprintf(stdout, "\n");
-                        fflush(stdout);
+                        fprintf(stderr, "\n");
+                        fprintf(stderr, "%s: The prompt has been recognized!\n", __func__);
+                        fprintf(stderr, "%s: Waiting for voice commands ...\n", __func__);
+                        fprintf(stderr, "\n");
+                        fflush(stderr);
 
                         // save the audio for the prompt
                         pcmf32_prompt = pcmf32_cur;
@@ -647,7 +694,7 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
                     //const float p = 100.0f * std::exp((logprob - logprob0) / (n_tokens - n_tokens0));
                     const float p = 100.0f * std::exp(logprob_min);
 
-                    //fprintf(stdout, "%s: heard '%s'\n", __func__, txt.c_str());
+                    //fprintf(stderr, "%s: heard '%s'\n", __func__, txt.c_str());
 
                     // find the prompt in the text
                     float best_sim = 0.0f;
@@ -669,19 +716,23 @@ static int process_general_transcription(struct whisper_context * ctx, audio_asy
                         }
                     }
 
-                    fprintf(stdout, "%s:   DEBUG: txt = '%s', prob = %.2f%%\n", __func__, txt.c_str(), p);
+                    fprintf(stderr, "%s:   DEBUG: txt = '%s', prob = %.2f%%\n", __func__, txt.c_str(), p);
                     if (best_len == 0) {
-                        fprintf(stdout, "%s: WARNING: command not recognized, try again\n", __func__);
+                        fprintf(stderr, "%s: WARNING: command not recognized, try again\n", __func__);
                     } else {
                         // cut the prompt from the decoded text
                         const std::string command = ::trim(txt.substr(best_len));
-                        fprintf(stdout, "%s: Command '%s%s%s', (t = %d ms)\n", __func__, "\033[1m", command.c_str(), "\033[0m", (int) t_ms);
+                        fprintf(stderr, "%s: Command '%s%s%s', (t = %d ms)\n", __func__, "\033[1m", command.c_str(), "\033[0m", (int) t_ms);
                         if (fout.is_open()) {
                             fout << command << std::endl;
                         }
+
+                        // Publish to WebSocket
+                        const float prob = 100.0f * std::exp(logprob_min);
+                        ::publish_command("general", command, prob / 100.0f, t_ms, params);
                     }
 
-                    fprintf(stdout, "\n");
+                    fprintf(stderr, "\n");
                 }
 
                 audio.clear();

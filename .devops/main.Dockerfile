@@ -3,10 +3,11 @@ WORKDIR /app
 
 RUN apt-get update && \
   apt-get install -y build-essential wget cmake git \
+  libboost-system-dev libboost-date-time-dev libsdl2-dev \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
 COPY .. .
-RUN make base.en
+RUN make -j$(nproc) base.en CMAKE_ARGS="-DWHISPER_SDL2=ON"
 
 FROM ubuntu:22.04 AS runtime
 WORKDIR /app
