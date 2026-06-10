@@ -10,12 +10,13 @@ FROM ${BASE_CUDA_DEV_CONTAINER} AS build
 WORKDIR /app
 
 # Unless otherwise specified, we make a fat build.
-ARG CUDA_DOCKER_ARCH=all
+ARG CUDA_DOCKER_ARCH=80
 # Set nvcc architecture
 ENV CUDA_DOCKER_ARCH=${CUDA_DOCKER_ARCH}
 
 RUN apt-get update && \
     apt-get install -y build-essential libsdl2-dev wget cmake git \
+    libboost-system-dev libboost-date-time-dev \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
@@ -25,7 +26,7 @@ ENV LD_LIBRARY_PATH=/usr/local/cuda-${CUDA_MAIN_VERSION}/compat:${LD_LIBRARY_PAT
 
 COPY .. .
 # Enable cuBLAS
-RUN make -j$(nproc) base.en CMAKE_ARGS="-DGGML_CUDA=1 -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCKER_ARCH} -DWHISPER_SDL2=ON"
+RUN make -j$(nproc) base.en "CMAKE_ARGS=-DGGML_CUDA=1 -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCKER_ARCH} -DWHISPER_SDL2=ON"
 
 RUN find /app/build -name "*.o" -delete && \
     find /app/build -name "*.a" -delete && \
