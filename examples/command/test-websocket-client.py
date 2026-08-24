@@ -5,7 +5,7 @@ WebSocket test client for whisper.cpp voice command server.
 Connects to the WebSocket server and displays received commands.
 
 Usage:
-    python3 test-websocket-client.py --host 0.0.0.0 --port 9001
+    python3 examples/command/test-websocket-client.py --host 0.0.0.0 --port 9001
 """
 
 import argparse
