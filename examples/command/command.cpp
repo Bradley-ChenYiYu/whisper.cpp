@@ -262,16 +262,96 @@ static std::vector<std::string> get_words(const std::string &txt) {
 }
 
 // WebSocket publishing helper
+// Helper function to escape string for JSON, properly handling UTF-8
+static std::string json_escape(const std::string &s) {
+    std::string result;
+    result.reserve(s.size() * 1.5);  // Reserve extra space for escaped characters
+    
+    for (size_t i = 0; i < s.size(); ++i) {
+        unsigned char c = s[i];
+        
+        // Handle ASCII control characters and special JSON characters
+        switch (c) {
+            case '\"':  result += "\\\""; break;
+            case '\\':  result += "\\\\"; break;
+            case '\b':  result += "\\b"; break;
+            case '\f':  result += "\\f"; break;
+            case '\n':  result += "\\n"; break;
+            case '\r':  result += "\\r"; break;
+            case '\t':  result += "\\t"; break;
+            default:
+                // For control characters and non-ASCII, use Unicode escapes
+                if (c < 0x20) {
+                    char buf[8];
+                    snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    result += buf;
+                } else if (c < 0x80) {
+                    // Regular ASCII
+                    result += c;
+                } else {
+                    // UTF-8 multi-byte sequence - decode and encode as \uXXXX
+                    unsigned int codepoint = 0;
+                    int bytes = 0;
+                    
+                    if ((c & 0xE0) == 0xC0) {
+                        // 2-byte sequence
+                        if (i + 1 < s.size()) {
+                            codepoint = ((c & 0x1F) << 6) | (s[i + 1] & 0x3F);
+                            bytes = 2;
+                        }
+                    } else if ((c & 0xF0) == 0xE0) {
+                        // 3-byte sequence (common for CJK characters)
+                        if (i + 2 < s.size()) {
+                            codepoint = ((c & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F);
+                            bytes = 3;
+                        }
+                    } else if ((c & 0xF8) == 0xF0) {
+                        // 4-byte sequence
+                        if (i + 3 < s.size()) {
+                            codepoint = ((c & 0x07) << 18) | ((s[i + 1] & 0x3F) << 12) | ((s[i + 2] & 0x3F) << 6) | (s[i + 3] & 0x3F);
+                            bytes = 3;  // Will increment i by 3 below
+                        }
+                    }
+                    
+                    if (bytes > 0 && codepoint > 0) {
+                        // Encode as Unicode escape sequence(s)
+                        if (codepoint <= 0xFFFF) {
+                            // BMP character
+                            char buf[8];
+                            snprintf(buf, sizeof(buf), "\\u%04x", codepoint);
+                            result += buf;
+                        } else {
+                            // Surrogate pair for characters outside BMP
+                            codepoint -= 0x10000;
+                            char buf1[8], buf2[8];
+                            snprintf(buf1, sizeof(buf1), "\\u%04x", 0xD800 + (codepoint >> 10));
+                            snprintf(buf2, sizeof(buf2), "\\u%04x", 0xDC00 + (codepoint & 0x3FF));
+                            result += buf1;
+                            result += buf2;
+                        }
+                        i += bytes - 1;  // Skip the remaining bytes of this UTF-8 sequence
+                    } else {
+                        // Invalid UTF-8 sequence, output as-is or replace
+                        result += '?';
+                    }
+                }
+                break;
+        }
+    }
+    
+    return result;
+}
+
 static void publish_command(const std::string &mode, const std::string &command, float probability, int64_t duration_ms, const whisper_params &params) {
     if (!params.enable_websocket) {
         return;
     }
 
-    // Create JSON message
+    // Create JSON message with properly escaped strings
     std::stringstream json;
     json << "{\"type\":\"command\",";
-    json << "\"mode\":\"" << mode << "\",";
-    json << "\"command\":\"" << command << "\",";
+    json << "\"mode\":\"" << json_escape(mode) << "\",";
+    json << "\"command\":\"" << json_escape(command) << "\",";
     json << "\"probability\":" << probability << ",";
     
     // Get current timestamp
