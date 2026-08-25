@@ -19,6 +19,12 @@ docker build -f .devops/main-cuda.Dockerfile -t whisper-cpp:websocket-cuda .
 Start the container:  
 
 ```bash
+AUDIO_GID=$(getent group audio | cut -d: -f3) \
+  docker compose -f scripts/whisper.cpp/examples/command/compose.yml run --build --rm whisper bash
+```
+
+or
+
 docker run --rm -it \
   --device /dev/snd \
   -e PULSE_SERVER=unix:${XDG_RUNTIME_DIR}/pulse/native \
@@ -29,7 +35,6 @@ docker run --rm -it \
   --name whisper-run \
   whisper-cpp:websocket-test \
   bash
-```
 
 2. Start the server:  
 

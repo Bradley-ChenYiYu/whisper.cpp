@@ -1,0 +1,21 @@
+# Run with:
+# AUDIO_GID=$(getent group audio | cut -d: -f3) docker compose -f scripts/whisper.cpp/examples/command/compose.yml run --build --rm whisper bash
+services:
+  whisper:
+    image: whisper-cpp:websocket-test
+    build:
+      context: ../../../..
+      dockerfile: scripts/whisper.cpp/.devops/main.Dockerfile
+    network_mode: host
+    stdin_open: true
+    tty: true
+    command: bash
+    devices:
+      - /dev/snd:/dev/snd
+    group_add:
+      - "${AUDIO_GID}"
+    environment:
+      PULSE_SERVER: unix:${XDG_RUNTIME_DIR}/pulse/native
+    volumes:
+      - ${XDG_RUNTIME_DIR}/pulse/native:${XDG_RUNTIME_DIR}/pulse/native
+      - ${HOME}/.config/pulse/cookie:/root/.config/pulse/cookie
