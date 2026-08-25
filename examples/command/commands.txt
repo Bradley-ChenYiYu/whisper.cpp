@@ -1,9 +1,5 @@
-enable
-disable
-cat
-dog
-apple
-red
-blue
-green
-lightblue
+brown cups
+red cups
+sandwich
+white jug
+go back
