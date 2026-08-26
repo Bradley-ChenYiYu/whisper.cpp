@@ -42,6 +42,11 @@ docker run --rm -it \
 ./build/bin/whisper-command --ws-enable | ./build/bin/command-ws-server
 ```
 
+With defined commands:
+```bash
+./build/bin/whisper-command --ws-enable -cmd examples/command/commands.txt | ./build/bin/command-ws-server
+```
+
 3. Start client on whatever machine  
 
 Example py script: [test-websocket-client.py](test-websocket-client.py)  
