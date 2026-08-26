@@ -6,7 +6,7 @@ RUN apt-get update && \
   libboost-system-dev libboost-date-time-dev libsdl2-dev \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
 
-COPY .. .
+COPY scripts/whisper.cpp/ .
 RUN make -j$(nproc) base.en CMAKE_ARGS="-DWHISPER_SDL2=ON"
 
 FROM ubuntu:22.04 AS runtime

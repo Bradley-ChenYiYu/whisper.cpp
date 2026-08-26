@@ -24,7 +24,8 @@ RUN apt-get update && \
 ENV CUDA_MAIN_VERSION=13.0
 ENV LD_LIBRARY_PATH=/usr/local/cuda-${CUDA_MAIN_VERSION}/compat:${LD_LIBRARY_PATH}
 
-COPY .. .
+# Copy the whisper.cpp project contents into /app so Makefile is available
+COPY scripts/whisper.cpp/ .
 # Enable cuBLAS
 RUN make -j$(nproc) base.en "CMAKE_ARGS=-DGGML_CUDA=1 -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCKER_ARCH} -DWHISPER_SDL2=ON"
 

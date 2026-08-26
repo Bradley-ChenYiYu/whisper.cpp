@@ -2,7 +2,7 @@
 # AUDIO_GID=$(getent group audio | cut -d: -f3) docker compose -f scripts/whisper.cpp/examples/command/compose.yml run --build --rm whisper bash
 services:
   whisper:
-    image: whisper-cpp:websocket-test
+    image: whisper-cpp:websocket
     build:
       context: ../../../..
       dockerfile: scripts/whisper.cpp/.devops/main.Dockerfile
